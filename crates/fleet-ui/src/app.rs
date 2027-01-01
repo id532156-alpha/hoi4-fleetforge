@@ -1127,8 +1127,8 @@ impl eframe::App for App {
                     });
                 egui::Panel::right("ff_planning")
                     .resizable(true)
-                    .default_size(300.0)
-                    .size_range(egui::Rangef::new(260.0, 420.0))
+                    .default_size(370.0)
+                    .size_range(egui::Rangef::new(300.0, 560.0))
                     .frame(
                         egui::Frame::new()
                             .fill(col(&ctx, ColorRole::SurfaceContainerLow))

@@ -7,7 +7,6 @@ use crate::widgets::*;
 use eframe::egui::{self, RichText};
 use egui_material3::{ColorRole, MaterialButton};
 use fleet_format::{DesignQuota, FleetDef, Squad};
-use hoi4_data::DISPLAY_STATS;
 
 pub fn designer_panel(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
@@ -25,8 +24,6 @@ pub fn designer_panel(app: &mut App, ui: &mut egui::Ui) {
                     fleet_switcher(app, ui, &ctx, now);
                     ui.add_space(10.0);
                     fleet_editor(app, ui, &ctx, now);
-                    ui.add_space(12.0);
-                    design_detail(app, ui, &ctx, now);
                     ui.add_space(16.0);
                 });
             });
@@ -247,6 +244,7 @@ fn fleet_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64)
     let mut changed = false;
     let mut action = FleetAction::None;
     let mut remove_squad: Option<usize> = None;
+    let mut duplicate_squad: Option<usize> = None;
     let mut add_squad = false;
     let mut add_design: Vec<usize> = Vec::new();
     let mut remove_design: Option<(usize, usize)> = None;
@@ -291,7 +289,8 @@ fn fleet_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64)
                 action = FleetAction::MoveDown;
             }
             if ui
-                .add_enabled(!is_reserve, MaterialButton::text("复制舰队"))
+                .add_enabled(!is_reserve, MaterialButton::text("快速复制大队"))
+                .on_hover_text("在当前舰队后插入一个内容完全相同的副本（自动生成不重名的新名称）")
                 .clicked()
             {
                 action = FleetAction::Duplicate;
@@ -434,6 +433,13 @@ fn fleet_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64)
                             .strong()
                             .color(col(ctx, ColorRole::OnSurface)),
                         );
+                        if ui
+                            .add(MaterialButton::text("复制小队"))
+                            .on_hover_text("在当前小队之后插入一个内容完全相同的小队")
+                            .clicked()
+                        {
+                            duplicate_squad = Some(si);
+                        }
                         if ui
                             .add_enabled(squad_len > 1, MaterialButton::text("删除小队"))
                             .clicked()
@@ -705,7 +711,11 @@ fn fleet_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64)
                 });
                 ui.add_space(10.0);
             }
-            if ui.add(MaterialButton::outlined("＋ 添加小队")).clicked() {
+            if ui
+                .add(MaterialButton::outlined("＋ 添加小队"))
+                .on_hover_text("在末尾添加一个小队（默认复制最后一个小队的设计）")
+                .clicked()
+            {
                 add_squad = true;
             }
         }
@@ -720,6 +730,13 @@ fn fleet_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64)
         if let Some(si) = remove_squad {
             if fleet.squads.len() > 1 && si < fleet.squads.len() {
                 fleet.squads.remove(si);
+                changed = true;
+            }
+        }
+        if let Some(si) = duplicate_squad {
+            if si < fleet.squads.len() {
+                let copy = fleet.squads[si].clone();
+                fleet.squads.insert(si + 1, copy);
                 changed = true;
             }
         }
@@ -777,8 +794,9 @@ fn fleet_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64)
             }
         }
         FleetAction::Duplicate => {
-            let copy = app.pack.fleets[idx].clone();
+            let mut copy = app.pack.fleets[idx].clone();
             if !copy.is_reserve() {
+                copy.name = unique_fleet_copy_name(&copy.name, &app.pack.fleets);
                 app.pack.fleets.insert(idx + 1, copy);
                 app.selected_fleet = idx + 1;
                 changed = true;
@@ -797,176 +815,60 @@ fn fleet_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64)
     }
 }
 
-fn design_detail(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, _now: f64) {
-    let Some(id) = app.selected_design else {
-        card(ui, |ui| {
-            body(
-                ui,
-                "在上方“舰船库”中选择一个设计，即可在这里查看由游戏数据计算出的完整数值、模块清单与升级。",
-            );
-        });
-        return;
-    };
-    let Some(design) = find_design(app, id).cloned() else {
-        app.selected_design = None;
-        return;
-    };
-    let eval = app.eval_map.get(&id).cloned();
-    let count = app.design_counts.get(&id).copied().unwrap_or(0);
-    let mut deselect = false;
-
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            section_title(ui, &format!("选中设计 · {}  #{}", design.name, design.id));
-            if let Some(e) = &eval {
-                platform_pill(ui, e.platform);
+/// 去掉自动生成的“副本 / 副本 N”后缀，得到用于继续复制的基础名称。
+fn copy_base_name(name: &str) -> String {
+    let trimmed = name.trim();
+    if let Some((head, tail)) = trimmed.rsplit_once(" 副本") {
+        let tail = tail.trim();
+        if tail.is_empty() || tail.chars().all(|c| c.is_ascii_digit()) {
+            let head = head.trim_end();
+            if !head.is_empty() {
+                return head.to_string();
             }
-            if count > 0 {
-                pill(
-                    ui,
-                    &format!("现役 {count} 艘"),
-                    col(ctx, ColorRole::Primary),
-                    Some(col(ctx, ColorRole::OnPrimary)),
-                );
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(MaterialButton::text("取消选中")).clicked() {
-                    deselect = true;
-                }
-            });
-        });
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            pill(
-                ui,
-                &format!("船体 {}", design.hull),
-                col(ctx, ColorRole::SurfaceContainerHighest),
-                None,
-            );
-            pill(
-                ui,
-                &format!("设计 ID {}", design.id),
-                col(ctx, ColorRole::SurfaceContainerHighest),
-                None,
-            );
-            if let Some(v) = design.version {
-                pill(
-                    ui,
-                    &format!("版本 {v}"),
-                    col(ctx, ColorRole::SurfaceContainerHighest),
-                    None,
-                );
-            }
-            if design.obsolete {
-                pill(
-                    ui,
-                    "设计已过时",
-                    col(ctx, ColorRole::TertiaryContainer),
-                    Some(col(ctx, ColorRole::OnTertiaryContainer)),
-                );
-            }
-            if let Some(nid) = design.parent_id {
-                pill(
-                    ui,
-                    &format!("父设计 #{nid}"),
-                    col(ctx, ColorRole::SurfaceContainerHighest),
-                    None,
-                );
-            }
-        });
-        ui.add_space(8.0);
-
-        if let Some(e) = &eval {
-            ui.label(
-                RichText::new("最终设计数值（由船体继承 + 模块效果计算）")
-                    .size(12.5)
-                    .strong()
-                    .color(col(ctx, ColorRole::OnSurface)),
-            );
-            ui.add_space(4.0);
-            egui::Grid::new(("design_stats", id))
-                .num_columns(4)
-                .spacing([10.0, 4.0])
-                .show(ui, |ui| {
-                    let entries: Vec<(&str, &str)> = DISPLAY_STATS
-                        .iter()
-                        .copied()
-                        .filter(|(key, _)| *key != "max_strength")
-                        .collect();
-                    for chunk in entries.chunks(2) {
-                        for (key, label) in chunk {
-                            ui.label(
-                                RichText::new(*label)
-                                    .size(11.5)
-                                    .color(col(ctx, ColorRole::OnSurfaceVariant)),
-                            );
-                            ui.label(
-                                RichText::new(fmt_num(e.stats.get(key)))
-                                    .size(12.0)
-                                    .color(col(ctx, ColorRole::OnSurface)),
-                            );
-                        }
-                        if chunk.len() == 1 {
-                            ui.label("");
-                            ui.label("");
-                        }
-                        ui.end_row();
-                    }
-                });
-            if !e.warnings.is_empty() {
-                ui.add_space(4.0);
-                for w in &e.warnings {
-                    warn_banner(ui, w);
-                }
-            }
-        } else {
-            warn_banner(ui, "该设计尚未完成数值评估。");
         }
+    }
+    trimmed.to_string()
+}
 
-        ui.add_space(8.0);
-        divider(ui);
-        ui.add_space(4.0);
-        egui::CollapsingHeader::new(format!("模块清单（{}）与升级", design.modules.len()))
-            .id_salt(("design_modules", id))
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                    if design.modules.is_empty() {
-                        dim_label(ui, "无模块");
-                    }
-                    for m in &design.modules {
-                        pill(
-                            ui,
-                            m,
-                            col(ctx, ColorRole::SurfaceContainerHighest),
-                            Some(col(ctx, ColorRole::OnSurface)),
-                        );
-                    }
-                });
-                if !design.upgrades.is_empty() {
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("升级")
-                            .size(12.0)
-                            .strong()
-                            .color(col(ctx, ColorRole::OnSurface)),
-                    );
-                    ui.horizontal_wrapped(|ui| {
-                        for (u, lvl) in &design.upgrades {
-                            pill(
-                                ui,
-                                &format!("{u} Lv{lvl}"),
-                                col(ctx, ColorRole::SurfaceContainerHighest),
-                                None,
-                            );
-                        }
-                    });
-                }
-            });
-    });
+/// 为快速复制的大队生成不与现有舰队重名的新名称：“原名 副本”、“原名 副本 2”……
+fn unique_fleet_copy_name(base: &str, fleets: &[FleetDef]) -> String {
+    let base = copy_base_name(base);
+    let base = if base.is_empty() {
+        "舰队".to_string()
+    } else {
+        base
+    };
+    let mut n = 1usize;
+    loop {
+        let candidate = if n == 1 {
+            format!("{base} 副本")
+        } else {
+            format!("{base} 副本 {n}")
+        };
+        if !fleets
+            .iter()
+            .any(|f| f.name.eq_ignore_ascii_case(&candidate))
+        {
+            return candidate;
+        }
+        n += 1;
+    }
+}
 
-    if deselect {
-        app.selected_design = None;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_name_increments_and_reuses_base() {
+        let mut fleets = vec![FleetDef::battle("打击舰队", 10)];
+        let a = unique_fleet_copy_name(&fleets[0].name, &fleets);
+        assert_eq!(a, "打击舰队 副本");
+        fleets.push(FleetDef::battle(&a, 10));
+        let b = unique_fleet_copy_name(&fleets[0].name, &fleets);
+        assert_eq!(b, "打击舰队 副本 2");
+        fleets.push(FleetDef::battle(&b, 10));
+        let c = unique_fleet_copy_name(&fleets[1].name, &fleets);
+        assert_eq!(c, "打击舰队 副本 3");
     }
 }
