@@ -1,0 +1,36 @@
+HOI4 FleetForge
+================
+Copyright (C) 2027 HOI4 FleetForge contributors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 of the License (AGPL-3.0-only). See the LICENSE
+file in the project root / distribution folder for the full license text.
+
+HOI4 FleetForge third-party notices
+====================================
+
+This application is built with the following open-source components:
+
+- egui / eframe / epaint / ecolor / emath (0.37.x) — MIT OR Apache-2.0
+- egui-material3 (0.37.1, nikescar) — MIT OR Apache-2.0
+- rfd (0.15) — MIT OR Apache-2.0
+- zip (2.x) — MIT
+- serde / serde_json — MIT OR Apache-2.0
+- memmap2 — MIT OR Apache-2.0
+- sha2 — MIT OR Apache-2.0
+- thiserror — MIT OR Apache-2.0
+- log — MIT OR Apache-2.0
+- winit / glutin / glow — Apache-2.0 / MIT
+- image / png — MIT OR Apache-2.0
+
+Fonts:
+- Source Han Sans CN (思源黑体, SourceHanSansCN-Normal.ttf) — SIL Open Font License 1.1
+  Copyright Adobe (https://github.com/adobe-fonts/source-han-sans)
+- Roboto and Material Symbols (bundled with egui-material3) — Apache License 2.0
+
+Material Design 3 theme file resources/themes/fleetforge.json is derived from a Material Theme
+Builder export (seed #769CDF) and is used under the terms of the Material Design 3 token system.
+
+This tool is an unofficial fan-made utility and is not affiliated with Paradox Interactive.
+Hearts of Iron IV is a trademark of Paradox Interactive AB.

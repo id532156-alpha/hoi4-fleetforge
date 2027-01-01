@@ -1,0 +1,13 @@
+[package]
+name = "fleet-format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HOI4 FleetForge 模板模型：角色目录、.fleet 单模板与 .fleetp 分享包"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zip.workspace = true

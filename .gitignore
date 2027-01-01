@@ -1,0 +1,8 @@
+/target
+/dist
+/userdata/config.json
+/userdata/overrides.json
+/userdata/game_data_cache.json
+/userdata/logs
+/userdata/templates
+*.tmp

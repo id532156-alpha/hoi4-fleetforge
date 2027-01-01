@@ -1,0 +1,25 @@
+[package]
+name = "hoi4-fleetforge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HOI4 FleetForge 桌面界面（egui + egui-material3）"
+
+[[bin]]
+name = "hoi4-fleetforge"
+path = "src/main.rs"
+
+[dependencies]
+hoi4-save = { path = "../hoi4-save" }
+hoi4-data = { path = "../hoi4-data" }
+fleet-format = { path = "../fleet-format" }
+fleet-core = { path = "../fleet-core" }
+egui.workspace = true
+eframe.workspace = true
+egui-material3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+rfd.workspace = true
+log.workspace = true
+image.workspace = true
