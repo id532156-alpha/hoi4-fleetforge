@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! ID 分配（复用同名玩家舰队/特遣队 ID，新 ID 从全存档 max(type-61)+1 起）与安全写盘。
+//! ID 分配（仅复用本次被替换的同名旧舰队/特遣队 ID，新 ID 从全存档 max(type-61)+1 起）与安全写盘。
 
 use crate::SimulationResult;
 use hoi4_save::write::{
@@ -88,16 +88,14 @@ pub fn assign_ids(
     }
     let occupied_after: BTreeSet<i64> = index.type61_ids.difference(&removed).copied().collect();
 
-    // 按名称复用保留舰队（不在来源池中）的 ID
+    // 只按名称记录“本次将被替换掉的来源舰队/特遣队”的旧 ID，供目标舰队同名时复用。
+    // 绝不能复用保留对象（不在来源池中、不会被移除的 type-61 舰队/特遣队）的 ID，
+    // 否则目标 ID 会与存档中仍然存在的对象冲突，导致写盘校验失败。
     let mut fleet_name_to_id: HashMap<&str, i64> = HashMap::new();
     let mut tf_name_to_id: HashMap<&str, i64> = HashMap::new();
-    let mut kept: Vec<&Fleet> = index
-        .fleets
-        .iter()
-        .filter(|f| f.id_type == 61 && occupied_after.contains(&f.fleet_id))
-        .collect();
-    kept.sort_by_key(|f| f.fleet_id);
-    for f in kept {
+    let mut sources: Vec<&Fleet> = source_fleets.clone();
+    sources.sort_by_key(|f| f.fleet_id);
+    for f in sources {
         fleet_name_to_id
             .entry(f.name.as_str())
             .or_insert(f.fleet_id);
@@ -126,8 +124,8 @@ pub fn assign_ids(
 
     let mut alloc = |preferred: Option<i64>, name: &str, is_fleet: bool| -> Result<i64, String> {
         if let Some(id) = preferred {
-            // preferred 来自“保留舰队”（未在本次替换范围内），允许复用其已占用的 ID
-            if occupied_after.contains(&id) && !allocated.contains(&id) {
+            // preferred 只能来自本次被移除的来源舰队/特遣队；复用它不会与保留对象冲突。
+            if removed.contains(&id) && !allocated.contains(&id) {
                 allocated.insert(id);
                 if is_fleet {
                     reused_fleet_ids.push((name.to_string(), id));
@@ -156,13 +154,7 @@ pub fn assign_ids(
         let fleet_id = alloc(preferred, &pf.name, true)?;
         let mut tfs = Vec::new();
         for tf in &pf.tfs {
-            // 同名特遣队复用（仅保留舰队中的；若整个舰队复用了保留舰队，则其 TF 不可再被占用）
-            let preferred_tf = if preferred.is_some() {
-                // 名字来自被替换的旧舰队时不复用其旧 TF ID（已在 removed 中，自然分配新 ID）
-                None
-            } else {
-                tf_name_to_id.get(tf.name.as_str()).copied()
-            };
+            let preferred_tf = tf_name_to_id.get(tf.name.as_str()).copied();
             let tf_id = alloc(preferred_tf, &tf.name, false)?;
             tfs.push(TargetTaskForce {
                 id: tf_id,
@@ -441,13 +433,82 @@ mod tests {
     }
 
     #[test]
-    fn reuses_kept_fleet_id_and_allocates_new_ids_from_max_plus_one() {
+    fn never_reuses_ids_of_kept_fleets_or_task_forces() {
         let index = make_index(
             vec![
                 make_fleet(
                     10,
                     "旧打击舰队",
                     vec![make_tf(11, "旧打击舰队第1特遣队", vec![1])],
+                ),
+                make_fleet(
+                    20,
+                    "预备役舰队",
+                    vec![make_tf(21, "预备役舰队第1特遣队", vec![2])],
+                ),
+            ],
+            &[10, 11, 20, 21],
+            21,
+        );
+        let sim = SimulationResult {
+            fleets: vec![
+                planned_fleet(
+                    "打击舰队",
+                    FleetKind::Battle,
+                    10,
+                    &["打击舰队第1特遣队"],
+                    &[1],
+                ),
+                // 与保留舰队完全同名：不得复用保留舰队的 20 / 21，否则会与存档中已有对象冲突
+                planned_fleet(
+                    "预备役舰队",
+                    FleetKind::Reserve,
+                    1000,
+                    &["预备役舰队第1特遣队"],
+                    &[2],
+                ),
+            ],
+            ..Default::default()
+        };
+        let a = assign_ids(&index, &sim, &[10]).expect("assign ids");
+        assert!(
+            a.reused_fleet_ids.is_empty(),
+            "不应复用未移除的保留舰队 ID：{:?}",
+            a.reused_fleet_ids
+        );
+        assert!(
+            a.reused_tf_ids.is_empty(),
+            "不应复用未移除的保留特遣队 ID：{:?}",
+            a.reused_tf_ids
+        );
+        assert_eq!(a.new_ids, vec![22, 23, 24, 25]);
+        assert_eq!(a.navy_id_before, 21);
+        assert_eq!(a.navy_id_after_preview, 25);
+        assert_eq!(a.spec.source_fleet_ids, vec![10]);
+        assert_eq!(a.spec.template_fleet_id, 10);
+        assert_eq!(a.spec.template_tf_id, 11);
+        let ids: Vec<i64> = a.spec.target_fleets.iter().map(|f| f.id).collect();
+        assert_eq!(ids, vec![22, 24]);
+        let tf_ids: Vec<i64> = a
+            .spec
+            .target_fleets
+            .iter()
+            .flat_map(|f| f.task_forces.iter().map(|t| t.id))
+            .collect();
+        assert_eq!(tf_ids, vec![23, 25]);
+        for id in ids.iter().chain(tf_ids.iter()) {
+            assert!(![20, 21].contains(id), "目标 ID {id} 与保留对象冲突");
+        }
+    }
+
+    #[test]
+    fn reuses_removed_source_ids_by_name_and_allocates_new_ids_from_max_plus_one() {
+        let index = make_index(
+            vec![
+                make_fleet(
+                    10,
+                    "打击舰队",
+                    vec![make_tf(11, "打击舰队第1特遣队", vec![1])],
                 ),
                 make_fleet(
                     20,
@@ -478,27 +539,23 @@ mod tests {
             ..Default::default()
         };
         let a = assign_ids(&index, &sim, &[10]).expect("assign ids");
-        assert_eq!(a.reused_fleet_ids, vec![("预备役舰队".to_string(), 20)]);
-        assert!(
-            a.reused_tf_ids.is_empty(),
-            "复用保留舰队 ID 时不复用其旧特遣队 ID：{:?}",
-            a.reused_tf_ids
-        );
-        assert_eq!(a.new_ids, vec![22, 23, 24]);
+        assert_eq!(a.reused_fleet_ids, vec![("打击舰队".to_string(), 10)]);
+        assert_eq!(a.reused_tf_ids, vec![("打击舰队第1特遣队".to_string(), 11)]);
+        assert_eq!(a.new_ids, vec![22, 23]);
         assert_eq!(a.navy_id_before, 21);
-        assert_eq!(a.navy_id_after_preview, 24);
-        assert_eq!(a.spec.source_fleet_ids, vec![10]);
-        assert_eq!(a.spec.template_fleet_id, 10);
-        assert_eq!(a.spec.template_tf_id, 11);
+        assert_eq!(a.navy_id_after_preview, 23);
         let ids: Vec<i64> = a.spec.target_fleets.iter().map(|f| f.id).collect();
-        assert_eq!(ids, vec![22, 20]);
+        assert_eq!(ids, vec![10, 22]);
         let tf_ids: Vec<i64> = a
             .spec
             .target_fleets
             .iter()
             .flat_map(|f| f.task_forces.iter().map(|t| t.id))
             .collect();
-        assert_eq!(tf_ids, vec![23, 24]);
+        assert_eq!(tf_ids, vec![11, 23]);
+        for id in ids.iter().chain(tf_ids.iter()) {
+            assert!(![20, 21].contains(id), "目标 ID {id} 与保留对象冲突");
+        }
     }
 
     #[test]

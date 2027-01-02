@@ -442,7 +442,7 @@ fn write_card(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64) {
                     dim_label(
                         ui,
                         format!(
-                            "复用保留舰队 ID：{}",
+                            "复用旧来源舰队 ID（同名替换）：{}",
                             a.reused_fleet_ids
                                 .iter()
                                 .map(|(n, id)| format!("{n}=#{id}"))
@@ -455,7 +455,7 @@ fn write_card(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, now: f64) {
                     dim_label(
                         ui,
                         format!(
-                            "复用保留特遣队 ID：{}",
+                            "复用旧来源特遣队 ID（同名替换）：{}",
                             a.reused_tf_ids
                                 .iter()
                                 .map(|(n, id)| format!("{n}=#{id}"))
